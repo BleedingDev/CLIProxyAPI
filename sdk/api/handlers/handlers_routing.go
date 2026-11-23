@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
@@ -206,15 +207,7 @@ func (h *BaseAPIHandler) getRequestDetailsWithResolvers(modelName string, allowI
 		return []string{"home"}, resolvedModelName, nil
 	}
 
-	providers = lookup(baseModel)
-	// Fallback: if baseModel has no provider but differs from resolvedModelName,
-	// try using the full model name. This handles edge cases where custom models
-	// may be registered with their full suffixed name (e.g., "my-model(8192)").
-	// Evaluated in Story 11.8: This fallback is intentionally preserved to support
-	// custom model registrations that include thinking suffixes.
-	if len(providers) == 0 && baseModel != resolvedModelName {
-		providers = lookup(resolvedModelName)
-	}
+	providers = registeredModelProviders(resolvedModelName, baseModel, lookup)
 
 	if len(providers) == 0 {
 		// Before the first full client load the registry may not list the model yet.
@@ -263,6 +256,23 @@ func catalogLoadingRejection() *interfaces.ErrorMessage {
 		Error: catalogLoadingError{body: `{"error":{"message":"provider catalog still loading, retry",` +
 			`"type":"service_unavailable_error","code":"catalog_loading","param":"model"}}`},
 	}
+}
+
+// RegisteredModelProviders resolves a model and its suffix-free base against
+// the registry. Exact Copilot routes take precedence over base-model inference.
+func RegisteredModelProviders(modelName, baseModel string) []string {
+	return registeredModelProviders(modelName, baseModel, util.GetProviderName)
+}
+
+func registeredModelProviders(modelName, baseModel string, lookup func(string) []string) []string {
+	providers := lookup(baseModel)
+	if baseModel != modelName {
+		exactProviders := lookup(modelName)
+		if len(providers) == 0 || slices.Contains(exactProviders, "copilot") {
+			return exactProviders
+		}
+	}
+	return providers
 }
 
 func (h *BaseAPIHandler) validateImageOnlyModel(modelName string, allowImageModel bool) *interfaces.ErrorMessage {
