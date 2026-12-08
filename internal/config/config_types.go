@@ -366,8 +366,10 @@ type CodexConfig struct {
 	// OrphanDelegationCompatibility enables opt-in compatibility for orphan Codex delegation outputs.
 	OrphanDelegationCompatibility bool `yaml:"orphan-delegation-compatibility" json:"orphan-delegation-compatibility"`
 	// ModelLevelCooling scopes Codex usage_limit_reached quota cooldowns to the requested model
-	// rather than cooling down the entire credential across all sibling models.
-	ModelLevelCooling bool `yaml:"model-level-cooling" json:"model-level-cooling"`
+	// rather than cooling down the entire credential across all sibling models. A model-specific
+	// upstream limit must never block a sibling model that still has quota. Unset defaults to true;
+	// set false to opt into credential-wide cooling.
+	ModelLevelCooling *bool `yaml:"model-level-cooling,omitempty" json:"model-level-cooling,omitempty"`
 	// LiveMediaRelay terminates and relays Codex Live WebRTC media in this process.
 	LiveMediaRelay CodexLiveMediaRelayConfig `yaml:"live-media-relay" json:"live-media-relay"`
 	// ResponseSteering enables full-duplex Codex WebSockets, bound to one
@@ -382,6 +384,13 @@ type CodexConfig struct {
 // WebsocketCompressionEnabled reports whether WebSocket compression is enabled.
 func (c *CodexConfig) WebsocketCompressionEnabled() bool {
 	return c == nil || c.WebsocketCompression == nil || *c.WebsocketCompression
+}
+
+// ModelLevelCoolingEnabled reports whether Codex usage_limit_reached quota
+// cooldowns are scoped to the requested model. Defaults to true so a
+// model-specific upstream limit cannot block sibling models with quota.
+func (c *CodexConfig) ModelLevelCoolingEnabled() bool {
+	return c == nil || c.ModelLevelCooling == nil || *c.ModelLevelCooling
 }
 
 // RequestCompressionMinBytes returns the minimum request size eligible for compression.

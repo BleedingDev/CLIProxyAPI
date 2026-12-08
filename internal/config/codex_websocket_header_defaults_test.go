@@ -64,7 +64,7 @@ func TestLoadConfigOptional_CodexModelLevelCooling(t *testing.T) {
 	configPath := filepath.Join(dir, "config.yaml")
 	configYAML := []byte(`
 codex:
-  model-level-cooling: true
+  model-level-cooling: false
 `)
 	if err := os.WriteFile(configPath, configYAML, 0o600); err != nil {
 		t.Fatalf("failed to write config: %v", err)
@@ -74,17 +74,27 @@ codex:
 	if err != nil {
 		t.Fatalf("LoadConfigOptional() error = %v", err)
 	}
-
-	if !cfg.Codex.ModelLevelCooling {
-		t.Fatalf("ModelLevelCooling = false, want true")
+	if cfg.Codex.ModelLevelCoolingEnabled() {
+		t.Fatalf("explicit ModelLevelCooling = false was not honored")
 	}
 
 	defaultCfg, errDefault := ParseConfigBytes([]byte(`{}`))
 	if errDefault != nil {
 		t.Fatalf("ParseConfigBytes() error = %v", errDefault)
 	}
-	if defaultCfg.Codex.ModelLevelCooling {
-		t.Fatalf("default ModelLevelCooling = true, want false")
+	if !defaultCfg.Codex.ModelLevelCoolingEnabled() {
+		t.Fatalf("default ModelLevelCooling = false, want true")
+	}
+
+	enabledCfg, errEnabled := ParseConfigBytes([]byte(`
+codex:
+  model-level-cooling: true
+`))
+	if errEnabled != nil {
+		t.Fatalf("ParseConfigBytes(enabled) error = %v", errEnabled)
+	}
+	if !enabledCfg.Codex.ModelLevelCoolingEnabled() {
+		t.Fatalf("explicit ModelLevelCooling = true was not honored")
 	}
 }
 
