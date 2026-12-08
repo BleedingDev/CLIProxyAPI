@@ -533,9 +533,11 @@ upstream:
     # header contains X-Openai-Subagent: collab_spawn.
     orphan-delegation-compatibility: false
     # When true, scope Codex usage_limit_reached quota cooldowns to the requested model rather
-    # than cooling down the entire credential across all sibling models.
-    # Default: false
-    model-level-cooling: false
+    # than cooling down the entire credential across all sibling models. This is the safe default:
+    # a model-specific upstream limit must not block a sibling model that still has quota.
+    # Set false to opt into credential-wide cooling.
+    # Default: true
+    model-level-cooling: true
 
   claude:
     # When true, scope quota cooldowns to the requested model rather than cooling down

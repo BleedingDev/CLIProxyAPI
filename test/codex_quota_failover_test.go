@@ -21,7 +21,7 @@ import (
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
 
-func TestCodexTerminalQuotaCoolsAccountAcrossModels(t *testing.T) {
+func TestCodexTerminalQuotaCoolsAccountAcrossModelsWhenModelLevelCoolingDisabled(t *testing.T) {
 	for _, transport := range []string{"sse", "websocket-error", "websocket-failed"} {
 		t.Run(transport, func(t *testing.T) {
 			const model, siblingModel = "gpt-5.4", "gpt-5.4-mini"
@@ -71,7 +71,10 @@ func TestCodexTerminalQuotaCoolsAccountAcrossModels(t *testing.T) {
 			defer server.Close()
 			manager := cliproxyauth.NewManager(nil, &cliproxyauth.RoundRobinSelector{}, nil)
 			manager.SetRetryConfig(0, 0, 0)
-			cfg := &config.Config{}
+			cfg, errParse := config.ParseConfigBytes([]byte("codex:\n  model-level-cooling: false\n"))
+			if errParse != nil {
+				t.Fatalf("parse config: %v", errParse)
+			}
 			if transport == "sse" {
 				manager.RegisterExecutor(runtimeexecutor.NewCodexExecutor(cfg))
 			} else {
@@ -145,7 +148,7 @@ func TestCodexTerminalQuotaCoolsAccountAcrossModels(t *testing.T) {
 	}
 }
 
-func TestCodexModelLevelCoolingPreservesSiblingModel(t *testing.T) {
+func TestCodexDefaultModelLevelCoolingPreservesSiblingModel(t *testing.T) {
 	for _, transport := range []string{"sse", "websocket-error", "websocket-failed"} {
 		t.Run(transport, func(t *testing.T) {
 			const model, siblingModel = "gpt-5.3-codex-spark", "gpt-5.6-sol"
@@ -205,7 +208,9 @@ func TestCodexModelLevelCoolingPreservesSiblingModel(t *testing.T) {
 			defer server.Close()
 			manager := cliproxyauth.NewManager(nil, &cliproxyauth.RoundRobinSelector{}, nil)
 			manager.SetRetryConfig(0, 0, 0)
-			cfg, errParse := config.ParseConfigBytes([]byte("codex:\n  model-level-cooling: true\n"))
+			// Unset model-level-cooling must default to true: the model that
+			// hit the upstream limit cools alone, leaving its sibling usable.
+			cfg, errParse := config.ParseConfigBytes([]byte("{}"))
 			if errParse != nil {
 				t.Fatalf("parse config: %v", errParse)
 			}

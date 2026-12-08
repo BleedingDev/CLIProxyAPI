@@ -163,7 +163,7 @@ func TestCodexResponsesBillingErrorFailsOverFromAPIKeyToOAuth(t *testing.T) {
 
 			cfg := &config.Config{}
 			cfg.Codex.StreamBootstrapBuffering = true
-			cfg.Codex.ModelLevelCooling = tc.modelLevelCooling
+			cfg.Codex.ModelLevelCooling = &tc.modelLevelCooling
 
 			manager := cliproxyauth.NewManager(nil, &cliproxyauth.RoundRobinSelector{}, nil)
 			manager.SetRetryConfig(0, 0, 0)

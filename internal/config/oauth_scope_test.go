@@ -43,7 +43,7 @@ api-keys:
 			if api.WebsocketAuth {
 				t.Fatal("API-key view inherited OAuth-only relay settings")
 			}
-			if !api.Codex.DisableCodexCloaking || !api.Codex.ModelLevelCooling || !api.DisableClaudeCloakMode || api.ClaudeHeaderDefaults.UserAgent != "oauth-agent" || !api.XAI.InjectXSearch {
+			if !api.Codex.DisableCodexCloaking || !api.Codex.ModelLevelCoolingEnabled() || !api.DisableClaudeCloakMode || api.ClaudeHeaderDefaults.UserAgent != "oauth-agent" || !api.XAI.InjectXSearch {
 				t.Fatal("API-key view lost shared upstream settings")
 			}
 			if !api.Codex.StreamBootstrapBuffering || api.CodexKey[0].DisableCodexCloaking == nil || !*api.CodexKey[0].DisableCodexCloaking {
