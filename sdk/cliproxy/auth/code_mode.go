@@ -188,7 +188,7 @@ func (m *Manager) annotateCodeModePoolExhaustion(ctx context.Context, providers 
 	if !leased || statusCodeFromError(err) != http.StatusTooManyRequests {
 		return err
 	}
-	snap := m.inspectPoolAvailabilityForModelAt(ctx, providers, model, opts, now)
+	snap := m.inspectPoolAvailabilityForModelAt(ctx, providers, model, opts, now, nil, false)
 	if snap.hasUnblocked || snap.totalCandidates == 0 || snap.codeModeQuotaCount != snap.totalCandidates {
 		return err
 	}
