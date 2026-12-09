@@ -3287,14 +3287,18 @@ func selectorExcludesZeroWeight(selector Selector) bool {
 	return false
 }
 
-// earliestPoolCooldownForModelAt scans the model's candidate credentials with
-// the same filters selection uses. It reports:
-//   - earliest: the earliest active timed cooldown recovery instant
-//   - hasUnblocked: true when at least one eligible candidate is still available
-//   - ok: true when no candidate is available and at least one is in a timed cooldown
-func (m *Manager) earliestPoolCooldownForModelAt(ctx context.Context, providers []string, model string, opts cliproxyexecutor.Options, now time.Time) (earliest time.Time, hasUnblocked bool, ok bool) {
+type poolAvailabilitySnapshot struct {
+	earliest           time.Time
+	hasUnblocked       bool
+	hasQuotaCooldown   bool
+	codeModeQuotaCount int
+	codeModeQuotaReset time.Time
+	totalCandidates    int
+}
+
+func (m *Manager) inspectPoolAvailabilityForModelAt(ctx context.Context, providers []string, model string, opts cliproxyexecutor.Options, now time.Time) poolAvailabilitySnapshot {
 	if m == nil {
-		return time.Time{}, false, false
+		return poolAvailabilitySnapshot{}
 	}
 	excludeZeroWeight := selectorExcludesZeroWeight(m.Selector())
 	m.mu.RLock()
@@ -3310,8 +3314,8 @@ func (m *Manager) earliestPoolCooldownForModelAt(ctx context.Context, providers 
 	registryRef := registry.GetGlobalRegistry()
 	trimmedModel := strings.TrimSpace(model)
 
-	totalCandidates := 0
-	cooling := 0
+	var snap poolAvailabilitySnapshot
+	leased := CodeModeRestricted(ctx)
 	for _, candidate := range m.auths {
 		if isAuthDisabled(candidate) {
 			continue
@@ -3343,26 +3347,49 @@ func (m *Manager) earliestPoolCooldownForModelAt(ctx context.Context, providers 
 		if trimmedModel != "" && !m.authSupportsRouteModel(registryRef, candidate, model) {
 			continue
 		}
-		totalCandidates++
+		snap.totalCandidates++
 		checkModel := m.selectionModelForAuth(candidate, model)
 		blocked, reason, next := isAuthBlockedForModelForRequest(ctx, candidate, checkModel, now, opts.Headers)
 		if !blocked {
-			return time.Time{}, true, false
+			snap.hasUnblocked = true
+			return snap
 		}
 		if reason == blockReasonCooldown {
-			cooling++
+			snap.hasQuotaCooldown = true
+			if leased {
+				_, signals := claudeUnifiedCooldownForAuth(candidate, checkModel, now)
+				if reset := codeModeSubscriptionReset(signals, now, next); !reset.IsZero() {
+					snap.codeModeQuotaCount++
+					if snap.codeModeQuotaReset.IsZero() || reset.Before(snap.codeModeQuotaReset) {
+						snap.codeModeQuotaReset = reset
+					}
+				}
+			}
 		}
 		// Count every timed auto-recovery toward the pool's earliest reset,
 		// including transient non-cooldown blocks (e.g. a short capacity 429),
 		// matching how selection computes the earliest availability.
 		if reason != blockReasonDisabled && !next.IsZero() && next.After(now) {
-			if earliest.IsZero() || next.Before(earliest) {
-				earliest = next
+			if snap.earliest.IsZero() || next.Before(snap.earliest) {
+				snap.earliest = next
 			}
 		}
 	}
-	if totalCandidates > 0 && cooling > 0 && !earliest.IsZero() {
-		return earliest, false, true
+	return snap
+}
+
+// earliestPoolCooldownForModelAt scans the model's candidate credentials with
+// the same filters selection uses. It reports:
+//   - earliest: the earliest active timed cooldown recovery instant
+//   - hasUnblocked: true when at least one eligible candidate is still available
+//   - ok: true when no candidate is available and at least one is in a timed cooldown
+func (m *Manager) earliestPoolCooldownForModelAt(ctx context.Context, providers []string, model string, opts cliproxyexecutor.Options, now time.Time) (earliest time.Time, hasUnblocked bool, ok bool) {
+	snap := m.inspectPoolAvailabilityForModelAt(ctx, providers, model, opts, now)
+	if snap.hasUnblocked {
+		return time.Time{}, true, false
+	}
+	if snap.totalCandidates > 0 && snap.hasQuotaCooldown && !snap.earliest.IsZero() {
+		return snap.earliest, false, true
 	}
 	return time.Time{}, false, false
 }

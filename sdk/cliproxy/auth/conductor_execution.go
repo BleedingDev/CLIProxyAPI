@@ -507,6 +507,7 @@ func (m *Manager) Execute(ctx context.Context, providers []string, req cliproxye
 			}
 		}
 		lastErr = m.annotatePoolCooldownTerminalError(ctx, normalized, retryModel, opts, lastErr, selectionCooldownDeadline)
+		lastErr = m.annotateCodeModePoolExhaustion(ctx, normalized, retryModel, opts, lastErr, time.Now())
 		if pinnedThread {
 			lastErr = claudeThreadReplayError(lastErr)
 		}
@@ -853,6 +854,7 @@ func (m *Manager) ExecuteStream(ctx context.Context, providers []string, req cli
 		}
 		if !m.HomeEnabled() {
 			lastErr = m.annotatePoolCooldownTerminalError(ctx, normalized, retryModel, opts, lastErr, selectionCooldownDeadline)
+			lastErr = m.annotateCodeModePoolExhaustion(ctx, normalized, retryModel, opts, lastErr, time.Now())
 		}
 		if pinnedThread {
 			lastErr = claudeThreadReplayError(lastErr)
