@@ -129,8 +129,7 @@ func explicitlyEnabled(body []byte) bool {
 		return false
 	}
 	if (entry["ruleId"] != nil && entry["ruleId"][0] != '"') ||
-		(entry["experiment"] != nil && object(entry["experiment"]) == nil) ||
-		(entry["experimentResult"] != nil && object(entry["experimentResult"]) == nil) {
+		!nullOrObject(entry["experiment"]) || !nullOrObject(entry["experimentResult"]) {
 		return false
 	}
 	if (entry["on"] != nil && string(entry["on"]) != "true") ||
@@ -141,6 +140,10 @@ func explicitlyEnabled(body []byte) bool {
 	// requires an explicit evaluated boolean, not a feature definition or a
 	// default-only entry. No local evaluation, cache, or truthiness coercion.
 	return string(entry["value"]) == "true"
+}
+
+func nullOrObject(raw json.RawMessage) bool {
+	return raw == nil || string(raw) == "null" || object(raw) != nil
 }
 
 func object(raw []byte) map[string]json.RawMessage {

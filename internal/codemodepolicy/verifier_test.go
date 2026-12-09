@@ -20,7 +20,7 @@ const (
 	evalPath    = "/api/eval/sdk-zAZezfDKGoZuXXKe"
 	profile     = `{"account":{"uuid":"account-a"},"organization":{"uuid":"org-a"}}`
 	policy      = `{"restrictions":{"allow_remote": {"allowed":false}}, "compliance_taints":[], "defaults":{"allow_brief":true}}`
-	allow       = `{"features":{"tengu_rustling_blossom":{"value":true,"source":"force"}}}`
+	allow       = `{"features":{"tengu_rustling_blossom":{"value":true,"source":"force","experiment":null,"experimentResult":null,"ruleId":"fixture"}}}`
 	testToken   = "fixture-token-never-logged"
 )
 
