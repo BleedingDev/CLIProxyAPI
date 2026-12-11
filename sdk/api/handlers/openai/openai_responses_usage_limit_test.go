@@ -51,9 +51,8 @@ func TestResponsesShortCooldownKeepsRetryAfter(t *testing.T) {
 	}
 }
 
-// An explicit body keeps its status and body for Codex; only the long
-// Retry-After that would stall it is dropped.
-func TestResponsesExplicitBodyDropsLongRetryAfterForCodex(t *testing.T) {
+// A plugin or upstream that answers with its own body owns the response.
+func TestResponsesExplicitBodyKeepsBaseBehaviorForCodex(t *testing.T) {
 	h, recorder, c, _ := newResponsesStreamTestHandler(t)
 	c.Request.Header.Set("X-Codex-Window-Id", "window")
 	body := []byte(`{"error":{"code":"quota_maintenance","message":"Scheduled maintenance"}}`)
@@ -62,14 +61,28 @@ func TestResponsesExplicitBodyDropsLongRetryAfterForCodex(t *testing.T) {
 		Error:          coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", time.Hour),
 		DirectResponse: true,
 		Body:           body,
-		Headers:        http.Header{"Retry-After": {"3600"}},
 	})
 
 	if recorder.Code != http.StatusServiceUnavailable || recorder.Body.String() != string(body) {
 		t.Fatalf("status=%d body=%s, want the explicit 503 body", recorder.Code, recorder.Body.String())
 	}
-	if got := recorder.Header().Get("Retry-After"); got != "" {
-		t.Fatalf("Retry-After = %q, want none", got)
+}
+
+// A transient limit on one credential is not pool exhaustion: Codex keeps
+// the retry hint and retries the turn instead of reporting depleted usage.
+func TestResponsesPerAttemptRetryHintIsNotUsageLimit(t *testing.T) {
+	h, recorder, c, _ := newResponsesStreamTestHandler(t)
+	c.Request.Header.Set("X-Codex-Window-Id", "window")
+	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
+		StatusCode: http.StatusTooManyRequests,
+		Error:      coreauth.NewHomeConcurrencyBusyError("turn rate limit", 256*time.Second),
+	})
+
+	if recorder.Header().Get("Retry-After") != "256" {
+		t.Fatalf("Retry-After = %q, want 256", recorder.Header().Get("Retry-After"))
+	}
+	if typ := ojson.GetBytes(recorder.Body.Bytes(), "error.type").String(); typ == "usage_limit_reached" {
+		t.Fatal("per-attempt retry hint reported as a usage limit")
 	}
 }
 

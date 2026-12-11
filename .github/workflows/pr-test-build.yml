@@ -25,7 +25,8 @@ jobs:
           go test ./internal/api ./sdk/cliproxy/auth -run '^TestCodeMode'
           go test ./sdk/api/handlers -run "^TestFilterUpstreamHeaders"
           go test ./sdk/api/handlers/claude -run "^TestCodeModeWirePoolReset"
-          go test ./sdk/api/handlers/openai -run "^TestResponses(ExhaustedPoolIsTerminalUsageLimit|ShortCooldownKeepsRetryAfter|ExplicitBodyDropsLongRetryAfterForCodex|NonCodexClientKeepsLongRetryAfter)$"
+          go test ./sdk/api/handlers/openai -run "^TestResponses(ExhaustedPoolIsTerminalUsageLimit|ShortCooldownKeepsRetryAfter|ExplicitBodyKeepsBaseBehaviorForCodex|PerAttemptRetryHintIsNotUsageLimit|NonCodexClientKeepsLongRetryAfter)$"
+          go test ./sdk/cliproxy/auth -run "^TestPoolRecoveryDelayOnlyForExhaustedPool$"
 
 
       - name: Build
