@@ -27,6 +27,7 @@ jobs:
           go test ./sdk/api/handlers/claude -run "^TestCodeModeWirePoolReset"
           go test ./sdk/api/handlers/openai -run "^TestResponses(ExhaustedPoolIsTerminalUsageLimit|ShortCooldownKeepsRetryAfter|ExplicitBodyKeepsBaseBehaviorForCodex|PerAttemptRetryHintIsNotUsageLimit|NonCodexClientKeepsLongRetryAfter)$"
           go test ./sdk/cliproxy/auth -run "^TestPoolRecoveryDelayOnlyForExhaustedPool$"
+          go test ./internal/runtime/executor -run "^(TestClaudeCode2341GlobalScope|TestNormalizeCacheControlScope|TestClaudeExecutor_CallerSystemAsReminder_PreservesCacheControlWithoutTTLAndDatePrefixedPrompt_Issue8962$)"
 
 
       - name: Build
