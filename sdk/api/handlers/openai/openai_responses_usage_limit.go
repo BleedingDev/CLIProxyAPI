@@ -12,20 +12,29 @@ import (
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
-// responsesMaxRetryAfter is the longest pool recovery a Responses client is
-// told to wait for. Codex sleeps on Retry-After without telling the user, so a
-// quota reset hours away left turns hanging silently until someone noticed.
-// Anything longer is reported as Codex's terminal usage_limit_reached instead.
-const responsesMaxRetryAfter = time.Minute
+// codexMaxRetryAfter is the longest wait a Codex client is told to sleep on.
+// Codex honors Retry-After without telling the user, so a quota reset hours
+// away left turns hanging silently until someone noticed.
+const codexMaxRetryAfter = time.Minute
 
-// WriteErrorResponse reports a credential pool that recovers only after
-// responsesMaxRetryAfter as a terminal 429 usage_limit_reached carrying the
-// reset time, with no Retry-After. Every other error keeps the base behavior.
+// WriteErrorResponse keeps Codex clients from sleeping on a long Retry-After.
+// The proxy's own exhausted-pool error becomes Codex's terminal
+// usage_limit_reached with the reset time. An explicit plugin or upstream body
+// keeps its status and body and only loses the long Retry-After. Other clients
+// get the base behavior.
 func (h *OpenAIResponsesAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.ErrorMessage) {
-	if resetIn := responsesPoolRecovery(msg); resetIn > responsesMaxRetryAfter && !c.Writer.Written() {
+	if !isCodexResponsesClientRequest(c) || c.Writer.Written() {
+		h.BaseAPIHandler.WriteErrorResponse(c, msg)
+		return
+	}
+	explicitBody := msg != nil && msg.DirectResponse && len(msg.Body) > 0
+	if resetIn := responsesPoolRecovery(msg); resetIn > codexMaxRetryAfter && !explicitBody {
 		writeResponsesUsageLimit(c, msg, resetIn, time.Now())
 		return
 	}
+	writer := c.Writer
+	c.Writer = &codexRetryAfterLimiter{ResponseWriter: writer}
+	defer func() { c.Writer = writer }()
 	h.BaseAPIHandler.WriteErrorResponse(c, msg)
 }
 
@@ -33,7 +42,11 @@ func responsesPoolRecovery(msg *interfaces.ErrorMessage) time.Duration {
 	if msg == nil || msg.Error == nil {
 		return 0
 	}
-	seconds, err := strconv.ParseInt(strings.TrimSpace(coreauth.SafeResponseHeaders(msg.Error).Get("Retry-After")), 10, 64)
+	return retryAfterSeconds(coreauth.SafeResponseHeaders(msg.Error).Get("Retry-After"))
+}
+
+func retryAfterSeconds(value string) time.Duration {
+	seconds, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || seconds <= 0 {
 		return 0
 	}
@@ -55,4 +68,32 @@ func writeResponsesUsageLimit(c *gin.Context, msg *interfaces.ErrorMessage, rese
 	c.Writer.Header().Set("Content-Type", "application/json")
 	c.Status(http.StatusTooManyRequests)
 	_, _ = c.Writer.Write(body)
+}
+
+// codexRetryAfterLimiter drops a Retry-After longer than codexMaxRetryAfter
+// just before the headers go out.
+type codexRetryAfterLimiter struct {
+	gin.ResponseWriter
+}
+
+func (w *codexRetryAfterLimiter) limit() {
+	if !w.ResponseWriter.Written() && retryAfterSeconds(w.Header().Get("Retry-After")) > codexMaxRetryAfter {
+		w.Header().Del("Retry-After")
+		w.Header().Del("Retry-After-Ms")
+	}
+}
+
+func (w *codexRetryAfterLimiter) WriteHeaderNow() {
+	w.limit()
+	w.ResponseWriter.WriteHeaderNow()
+}
+
+func (w *codexRetryAfterLimiter) Write(data []byte) (int, error) {
+	w.limit()
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *codexRetryAfterLimiter) WriteString(s string) (int, error) {
+	w.limit()
+	return w.ResponseWriter.WriteString(s)
 }

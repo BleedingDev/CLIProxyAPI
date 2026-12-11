@@ -14,6 +14,7 @@ import (
 // back as a terminal usage limit with its reset time, never a long Retry-After.
 func TestResponsesExhaustedPoolIsTerminalUsageLimit(t *testing.T) {
 	h, recorder, c, _ := newResponsesStreamTestHandler(t)
+	c.Request.Header.Set("X-Codex-Window-Id", "window")
 	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
 		StatusCode: http.StatusServiceUnavailable,
 		Error:      coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", 8*time.Hour),
@@ -36,6 +37,7 @@ func TestResponsesExhaustedPoolIsTerminalUsageLimit(t *testing.T) {
 
 func TestResponsesShortCooldownKeepsRetryAfter(t *testing.T) {
 	h, recorder, c, _ := newResponsesStreamTestHandler(t)
+	c.Request.Header.Set("X-Codex-Window-Id", "window")
 	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
 		StatusCode: http.StatusTooManyRequests,
 		Error:      coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", 20*time.Second),
@@ -46,5 +48,39 @@ func TestResponsesShortCooldownKeepsRetryAfter(t *testing.T) {
 	}
 	if typ := ojson.GetBytes(recorder.Body.Bytes(), "error.type").String(); typ == "usage_limit_reached" {
 		t.Fatal("short cooldown reported as a usage limit")
+	}
+}
+
+// An explicit body keeps its status and body for Codex; only the long
+// Retry-After that would stall it is dropped.
+func TestResponsesExplicitBodyDropsLongRetryAfterForCodex(t *testing.T) {
+	h, recorder, c, _ := newResponsesStreamTestHandler(t)
+	c.Request.Header.Set("X-Codex-Window-Id", "window")
+	body := []byte(`{"error":{"code":"quota_maintenance","message":"Scheduled maintenance"}}`)
+	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
+		StatusCode:     http.StatusServiceUnavailable,
+		Error:          coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", time.Hour),
+		DirectResponse: true,
+		Body:           body,
+		Headers:        http.Header{"Retry-After": {"3600"}},
+	})
+
+	if recorder.Code != http.StatusServiceUnavailable || recorder.Body.String() != string(body) {
+		t.Fatalf("status=%d body=%s, want the explicit 503 body", recorder.Code, recorder.Body.String())
+	}
+	if got := recorder.Header().Get("Retry-After"); got != "" {
+		t.Fatalf("Retry-After = %q, want none", got)
+	}
+}
+
+func TestResponsesNonCodexClientKeepsLongRetryAfter(t *testing.T) {
+	h, recorder, c, _ := newResponsesStreamTestHandler(t)
+	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
+		StatusCode: http.StatusTooManyRequests,
+		Error:      coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", time.Hour),
+	})
+
+	if recorder.Header().Get("Retry-After") != "3600" {
+		t.Fatalf("Retry-After = %q, want 3600", recorder.Header().Get("Retry-After"))
 	}
 }
