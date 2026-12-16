@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -326,6 +327,7 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 				clonedStorage.RefreshPatch = patch
 				auth.Storage = &clonedStorage
 			}
+			e.refreshCodexQuotaProbe(ctx, auth)
 			return auth, nil
 		}
 		if suppressedRejectedOuter || suppressedRejectedSIWC {
@@ -334,6 +336,7 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 			}
 			return nil, statusErr{code: http.StatusUnauthorized, msg: "codex executor: refresh token is invalid; sign-in required"}
 		}
+		e.refreshCodexQuotaProbe(ctx, auth)
 		return auth, nil
 	}
 
@@ -519,7 +522,63 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 	if siwcRefreshed {
 		log.Debug("SIWC token renewal completed")
 	}
+	e.refreshCodexQuotaProbe(ctx, auth)
 	return auth, nil
+}
+
+var codexQuotaUsageURL = "https://chatgpt.com/backend-api/wham/usage"
+
+// refreshCodexQuotaProbe revalidates an active Codex quota cooldown against the
+// cheap account usage endpoint. A 429 reset timestamp can be later than the real
+// recovery (or a model bucket can recover independently), so waiting for the
+// stored cooldown deadline alone can strand healthy credentials. Probe failures
+// are non-fatal and leave existing cooldown state untouched.
+func (e *CodexExecutor) refreshCodexQuotaProbe(ctx context.Context, auth *cliproxyauth.Auth) {
+	if auth == nil || !cliproxyauth.CodexQuotaRevalidationNeeded(auth, time.Now()) {
+		return
+	}
+	if auth.Metadata == nil {
+		return
+	}
+	accessToken, _ := auth.Metadata["access_token"].(string)
+	accountID, _ := auth.Metadata["account_id"].(string)
+	accessToken = strings.TrimSpace(accessToken)
+	accountID = strings.TrimSpace(accountID)
+	if accessToken == "" || accountID == "" {
+		return
+	}
+	req, errRequest := http.NewRequestWithContext(ctx, http.MethodGet, codexQuotaUsageURL, nil)
+	if errRequest != nil {
+		log.Debugf("codex executor: build quota probe request for %s: %v", auth.ID, errRequest)
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Chatgpt-Account-Id", accountID)
+	req.Header.Set("User-Agent", codexUserAgent)
+	req.Header.Set("Originator", codexOriginator)
+	req.Header.Set("Accept", "application/json")
+	var cfg *config.Config
+	if e != nil {
+		cfg = e.cfg
+	}
+	client := helps.NewProxyAwareHTTPClient(ctx, cfg, auth, 15*time.Second)
+	resp, errDo := client.Do(req)
+	if errDo != nil {
+		log.Debugf("codex executor: quota probe request failed for %s: %v", auth.ID, errDo)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, errRead := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if errRead != nil || resp.StatusCode != http.StatusOK {
+		log.Debugf("codex executor: quota probe unsuccessful for %s (status=%d err=%v)", auth.ID, resp.StatusCode, errRead)
+		return
+	}
+	signals := helps.ParseCodexUsageProbeSignals(body)
+	if len(signals) == 0 {
+		return
+	}
+	auth.Quota.ObservedAt = time.Now().UTC()
+	auth.Quota.Signals = signals
 }
 
 func codexCreds(a *cliproxyauth.Auth) (apiKey, baseURL string) {

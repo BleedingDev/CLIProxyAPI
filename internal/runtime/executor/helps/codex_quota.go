@@ -2,6 +2,7 @@ package helps
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/MoeForge/moego/ojson"
@@ -119,6 +120,110 @@ const (
 	codexQuotaEventError
 	codexQuotaEventRateLimits
 )
+
+const (
+	CodexQuotaProbeMarker           = "X-Codex-Quota-Probe"
+	CodexQuotaProbeWhamUsage        = "wham-usage"
+	CodexQuotaProbeAllowed          = "X-Codex-Allowed"
+	CodexQuotaProbeLimitReached     = "X-Codex-Limit-Reached"
+	CodexQuotaProbeSpendReached     = "X-Codex-Spend-Control-Reached"
+	CodexQuotaProbeReachedType      = "X-Codex-Rate-Limit-Reached-Type"
+	CodexQuotaProbeModelUsage       = "X-Codex-Model-Usage"
+	CodexQuotaProbeAdditionalLimits = "X-Codex-Additional-Rate-Limits"
+)
+
+// ParseCodexUsageProbeSignals converts the /wham/usage JSON probe into the
+// same bounded quota-signal snapshot shape used by response-header and
+// websocket quota observations. The probe carries one authoritative snapshot
+// per credential; callers replace the passive Signals map with this result.
+func ParseCodexUsageProbeSignals(payload []byte) map[string]string {
+	if len(payload) == 0 {
+		return nil
+	}
+	root := ojson.ParseBytes(payload)
+	if !root.Exists() || !root.IsObject() {
+		return nil
+	}
+	signals := map[string]string{CodexQuotaProbeMarker: CodexQuotaProbeWhamUsage}
+	if plan := firstCodexQuotaResultString(root, "plan_type", "planType"); validCodexQuotaEventText(plan) {
+		signals["X-Codex-Plan-Type"] = plan
+	}
+	rate := firstCodexQuotaResult(root, "rate_limit", "rateLimit")
+	if rate.Exists() && rate.IsObject() {
+		setCodexProbeSignalScalar(signals, CodexQuotaProbeAllowed, rate, "allowed")
+		setCodexProbeSignalScalar(signals, CodexQuotaProbeLimitReached, rate, "limit_reached", "limitReached")
+		addCodexUsageProbeWindow(signals, "Primary", firstCodexQuotaResult(rate, "primary", "primary_window", "primaryWindow"))
+		addCodexUsageProbeWindow(signals, "Secondary", firstCodexQuotaResult(rate, "secondary", "secondary_window", "secondaryWindow"))
+	}
+	if credits := firstCodexQuotaResult(root, "credits"); credits.Exists() && credits.IsObject() {
+		setCodexProbeSignalScalar(signals, "X-Codex-Credits-Has-Credits", credits, "has_credits", "hasCredits")
+		setCodexProbeSignalScalar(signals, "X-Codex-Credits-Unlimited", credits, "unlimited")
+		setCodexProbeSignalScalar(signals, "X-Codex-Credits-Balance", credits, "balance")
+	}
+	if spend := firstCodexQuotaResult(root, "spend_control", "spendControl"); spend.Exists() && spend.IsObject() {
+		setCodexProbeSignalScalar(signals, CodexQuotaProbeSpendReached, spend, "reached")
+	}
+	if reachedType := firstCodexQuotaResult(root, "rate_limit_reached_type", "rateLimitReachedType"); reachedType.Exists() && reachedType.Type != ojson.Null {
+		if raw := codexQuotaScalarValue(reachedType); validCodexQuotaProbeSignalValue(raw) {
+			signals[CodexQuotaProbeReachedType] = raw
+		}
+	}
+	if modelUsage := firstCodexQuotaResult(root, "model_usage", "modelUsage"); modelUsage.Exists() && modelUsage.IsObject() {
+		raw := strings.TrimSpace(string(modelUsage.Raw))
+		if validCodexQuotaProbeSignalValue(raw) {
+			signals[CodexQuotaProbeModelUsage] = raw
+		}
+	}
+	if additional := firstCodexQuotaResult(root, "additional_rate_limits", "additionalRateLimits"); additional.Exists() && additional.Type != ojson.Null && (additional.IsObject() || additional.IsArray()) {
+		raw := strings.TrimSpace(string(additional.Raw))
+		if validCodexQuotaProbeSignalValue(raw) {
+			signals[CodexQuotaProbeAdditionalLimits] = raw
+		}
+	}
+	return signals
+}
+
+func setCodexProbeSignalScalar(signals map[string]string, name string, object ojson.Result, paths ...string) {
+	value := firstCodexQuotaResult(object, paths...)
+	if !value.Exists() {
+		return
+	}
+	raw := codexQuotaScalarValue(value)
+	if !validCodexQuotaProbeSignalValue(raw) {
+		return
+	}
+	if value.Type == ojson.True || value.Type == ojson.False {
+		raw = strings.ToLower(raw)
+	}
+	signals[name] = raw
+}
+
+func addCodexUsageProbeWindow(signals map[string]string, label string, window ojson.Result) {
+	if !window.Exists() || !window.IsObject() {
+		return
+	}
+	prefix := "X-Codex-" + label + "-"
+	setCodexProbeSignalScalar(signals, prefix+"Used-Percent", window, "used_percent", "usedPercent")
+	if minutes := firstCodexQuotaResult(window, "window_minutes", "windowMinutes"); minutes.Exists() {
+		setCodexProbeSignalScalar(signals, prefix+"Window-Minutes", window, "window_minutes", "windowMinutes")
+	} else if seconds := firstCodexQuotaResult(window, "limit_window_seconds", "window_seconds", "windowSeconds"); seconds.Exists() && seconds.Int() > 0 {
+		signals[prefix+"Window-Minutes"] = strconv.FormatInt((seconds.Int()+59)/60, 10)
+	}
+	setCodexProbeSignalScalar(signals, prefix+"Reset-After-Seconds", window, "reset_after_seconds", "resetAfterSeconds")
+	setCodexProbeSignalScalar(signals, prefix+"Reset-At", window, "reset_at", "resetAt")
+}
+
+func validCodexQuotaProbeSignalValue(value string) bool {
+	if value == "" || len(value) > 8192 {
+		return false
+	}
+	for _, char := range value {
+		if char < 0x20 || char == 0x7f {
+			return false
+		}
+	}
+	return true
+}
 
 // codexQuotaEventKind performs an allocation-free discriminator check for the
 // common non-quota websocket event path. Codex frames carry the top-level

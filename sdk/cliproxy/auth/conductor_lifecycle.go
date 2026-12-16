@@ -732,7 +732,8 @@ func (m *Manager) updateInternalLockedWithOptions(ctx context.Context, base, aut
 		// credential-wide cooldown early; otherwise the active credential
 		// quota below is preserved exactly as before.
 		devinQuotaRestored := mode == updateModeRefresh && applyDevinQuotaRestoration(auth, existing, now)
-		if devinQuotaRestored {
+		codexQuotaRestored := mode == updateModeRefresh && applyCodexQuotaRestoration(auth, existing, now)
+		if devinQuotaRestored || codexQuotaRestored {
 			cooldownStateChanged = true
 		} else if existing.Quota.Exceeded && existing.Quota.Reason == "credential_quota" && existing.Quota.NextRecoverAt.After(now) {
 			auth.Unavailable = existing.Unavailable
