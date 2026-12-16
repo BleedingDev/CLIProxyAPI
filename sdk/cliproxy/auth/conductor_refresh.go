@@ -194,6 +194,9 @@ func (m *Manager) shouldRefresh(a *Auth, now time.Time) bool {
 	if next, due := devinQuotaRevalidateAt(a, now); due {
 		return !next.After(now)
 	}
+	if next, due := codexQuotaRevalidateAt(a, now); due {
+		return !next.After(now)
+	}
 
 	if _, hasSIWC, needSIWC := CodexSIWCNeedsRefresh(a, now); hasSIWC {
 		if needSIWC {

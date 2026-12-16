@@ -435,6 +435,14 @@ func nextRefreshCheckAt(now time.Time, auth *Auth, interval time.Duration, overr
 			return now, true
 		}
 		return next, true
+	} else if next, due := codexQuotaRevalidateAt(auth, now); due {
+		if !auth.NextRefreshAfter.IsZero() && auth.NextRefreshAfter.After(next) {
+			next = auth.NextRefreshAfter
+		}
+		if !next.After(now) {
+			return now, true
+		}
+		return next, true
 	}
 
 	if !auth.NextRefreshAfter.IsZero() && now.Before(auth.NextRefreshAfter) {
