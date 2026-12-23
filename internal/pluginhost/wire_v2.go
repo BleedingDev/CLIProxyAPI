@@ -35,9 +35,9 @@ func encodeV2(k wire.Key, kind uint32, src any) (*wire.Frame, error) {
 				})
 			})
 		case pluginapi.RequestTransformRequest:
-			return encodeTransform(k, t.FromFormat, t.ToFormat, t.Model, t.Stream, nil, nil, t.Body)
+			return encodeTransform(k, t.FromFormat, t.ToFormat, t.Model, nil, t.Stream, nil, nil, t.Body)
 		case pluginapi.ResponseTransformRequest:
-			return encodeTransform(k, t.FromFormat, t.ToFormat, t.Model, t.Stream, t.OriginalRequest, t.TranslatedRequest, t.Body)
+			return encodeTransform(k, t.FromFormat, t.ToFormat, t.Model, &t.RequestedModel, t.Stream, t.OriginalRequest, t.TranslatedRequest, t.Body)
 		}
 	}
 	return wire.EncodeRecord(k, kind, src, binaryFields)

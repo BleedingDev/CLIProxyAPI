@@ -312,6 +312,7 @@ func binaryFields(value any, visit func(string, any)) bool {
 		visit("FromFormat", &x.FromFormat)
 		visit("ToFormat", &x.ToFormat)
 		visit("Model", &x.Model)
+		visit("RequestedModel", &x.RequestedModel)
 		visit("Stream", &x.Stream)
 		visit("OriginalRequest", &x.OriginalRequest)
 		visit("TranslatedRequest", &x.TranslatedRequest)

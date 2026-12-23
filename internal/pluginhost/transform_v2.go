@@ -10,8 +10,8 @@ import (
 // The two hottest projections have only text, a flag and up to three segments.
 // Write the same protobuf record directly, without allocating a Value tree per frame.
 // TestV2TransformFastPath compares the result against the generated field projection.
-func encodeTransform(k wire.Key, from, to, model string, stream bool, original, translated, body []byte) (*wire.Frame, error) {
-	if !utf8.ValidString(from) || !utf8.ValidString(to) || !utf8.ValidString(model) {
+func encodeTransform(k wire.Key, from, to, model string, requestedModel *string, stream bool, original, translated, body []byte) (*wire.Frame, error) {
+	if !utf8.ValidString(from) || !utf8.ValidString(to) || !utf8.ValidString(model) || (requestedModel != nil && !utf8.ValidString(*requestedModel)) {
 		return nil, wire.ErrInvalid
 	}
 	const prefix = 11
@@ -31,6 +31,9 @@ func encodeTransform(k wire.Key, from, to, model string, stream bool, original, 
 	text("FromFormat", from)
 	text("ToFormat", to)
 	text("Model", model)
+	if requestedModel != nil {
+		text("RequestedModel", *requestedModel)
+	}
 	field("Stream", 2)
 	meta = protowire.AppendVarint(protowire.AppendTag(meta, 2, protowire.VarintType), protowire.EncodeBool(stream))
 	segment := func(name string, b []byte) {
