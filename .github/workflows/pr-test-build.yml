@@ -25,8 +25,7 @@ jobs:
           go test ./internal/api ./sdk/cliproxy/auth -run '^TestCodeMode'
           go test ./sdk/api/handlers -run "^TestFilterUpstreamHeaders"
           go test ./sdk/api/handlers/claude -run "^TestCodeModeWirePoolReset"
-          go test ./sdk/api/handlers/openai -run "^TestResponses(ExhaustedPoolIsTerminalUsageLimit|ShortCooldownKeepsRetryAfter|ExplicitBodyKeepsBaseBehaviorForCodex|PerAttemptRetryHintIsNotUsageLimit|NonCodexClientKeepsLongRetryAfter)$"
-          go test ./sdk/cliproxy/auth -run "^TestPoolRecoveryDelayOnlyForExhaustedPool$"
+          go test ./sdk/api/handlers/openai -run "^TestResponses(GenuineUsageLimitPreservesUpstreamBody|MixedPoolOverloadIsNotUsageLimit|ShortCooldownKeepsRetryAfter|ExplicitBodyKeepsBaseBehaviorForCodex|PerAttemptRetryHintIsNotUsageLimit|NonCodexClientKeepsLongRetryAfter)$"
           go test ./internal/runtime/executor -run "^(TestClaudeCode2341GlobalScope|TestNormalizeCacheControlScope|TestClaudeExecutor_CallerSystemAsReminder_PreservesCacheControlWithoutTTLAndDatePrefixedPrompt_Issue8962$)"
 
 

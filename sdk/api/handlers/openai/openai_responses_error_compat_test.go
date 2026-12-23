@@ -10,28 +10,14 @@ import (
 	coreauth "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
 
-// Codex sleeps silently on Retry-After, so an exhausted quota pool must come
-// back as a terminal usage limit with its reset time, never a long Retry-After.
-func TestResponsesExhaustedPoolIsTerminalUsageLimit(t *testing.T) {
+// A genuine upstream usage-limit body is forwarded unchanged; do not invent one.
+func TestResponsesGenuineUsageLimitPreservesUpstreamBody(t *testing.T) {
 	h, recorder, c, _ := newResponsesStreamTestHandler(t)
 	c.Request.Header.Set("X-Codex-Window-Id", "window")
-	h.WriteErrorResponse(c, &interfaces.ErrorMessage{
-		StatusCode: http.StatusServiceUnavailable,
-		Error:      coreauth.NewModelCooldownError("gpt-6.2-sol", "codex", 8*time.Hour),
-	})
-
-	if recorder.Code != http.StatusTooManyRequests {
-		t.Fatalf("status = %d, want 429", recorder.Code)
-	}
-	if got := recorder.Header().Get("Retry-After"); got != "" {
-		t.Fatalf("Retry-After = %q, want none", got)
-	}
-	body := recorder.Body.Bytes()
-	if typ := ojson.GetBytes(body, "error.type").String(); typ != "usage_limit_reached" {
-		t.Fatalf("error.type = %q, body %s", typ, body)
-	}
-	if reset := ojson.GetBytes(body, "error.resets_in_seconds").Int(); reset < 8*3600-1 || reset > 8*3600 {
-		t.Fatalf("resets_in_seconds = %d", reset)
+	body := []byte(`{"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"Quota exhausted","resets_in_seconds":28800}}`)
+	h.WriteErrorResponse(c, &interfaces.ErrorMessage{StatusCode: http.StatusTooManyRequests, DirectResponse: true, Body: body})
+	if recorder.Code != http.StatusTooManyRequests || recorder.Body.String() != string(body) {
+		t.Fatalf("status=%d body=%s, want genuine 429 unchanged", recorder.Code, recorder.Body.String())
 	}
 }
 
