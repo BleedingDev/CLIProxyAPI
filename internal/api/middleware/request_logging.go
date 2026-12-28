@@ -662,9 +662,6 @@ func decodeCapturedZstdRequestBodyWithLimit(raw []byte, limit int64) ([]byte, bo
 // shouldLogRequest determines whether the request should be logged.
 // Skip management endpoints and media uploads to avoid leaking sensitive data.
 func shouldLogRequest(path string) bool {
-	if path == "/v1/code-mode/lease" {
-		return false // the response contains an opaque authorization token
-	}
 	// Never spool uploaded media, including on malformed multipart requests.
 	if path == "/v1/files" {
 		return false

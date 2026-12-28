@@ -459,7 +459,7 @@ func (e *CodexWebsocketsExecutor) Execute(ctx context.Context, auth *cliproxyaut
 					e.invalidateUpstreamConn(sess, conn, "terminal_empty_incomplete", nil)
 					unlockSession()
 				}
-				streamErr := newCodexEmptyIncompleteStreamError(codexFailureDetails{HTTPStatus: http.StatusSwitchingProtocols, LastEvent: eventType, Event: payload})
+				streamErr := newCodexEmptyIncompleteStreamError()
 				helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 				reporter.PublishFailure(ctx, streamErr)
 				return resp, streamErr

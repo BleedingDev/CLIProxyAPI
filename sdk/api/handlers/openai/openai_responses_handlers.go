@@ -582,9 +582,6 @@ func (f *responsesSSEFramer) repairErrorPayload(payload []byte) []byte {
 	}
 	if failureEvent == "response.failed" {
 		chunk := handlers.BuildOpenAIResponsesStreamFailedChunk(status, errText, seq)
-		if f.isCodexClient {
-			chunk = handlers.BuildCodexResponsesStreamFailedChunk(status, errText, seq)
-		}
 		if isResponseFailedPayload && ojson.GetBytesNoCopy(payload, "response").IsObject() {
 			repaired := f.repairCompletedPayload(payload)
 			respDoc := ojson.NewDoc([]byte(ojson.GetBytesNoCopy(repaired, "response").Raw))
@@ -1516,7 +1513,10 @@ func isCodexResponsesClientRequest(c *gin.Context, extraUserAgents ...string) bo
 		strings.TrimSpace(c.GetHeader("X-Codex-Turn-Metadata")) != ""
 }
 
-const responsesStreamErrorFieldLimit = 256
+const (
+	responsesStreamErrorMessageLimit = 2048
+	responsesStreamErrorFieldLimit   = 256
+)
 
 var (
 	responsesStreamSensitiveValuePattern = regexp.MustCompile(`(?i)((?:"?(?:api[_-]?key|access[_-]?token|token|authorization|secret)"?)\s*[=:]\s*"?(?:Bearer\s+)?)([^\s"&,;}]+)`)
@@ -1559,7 +1559,7 @@ func isResponsesStreamSensitiveKey(key string) bool {
 func sanitizeResponsesStreamErrorNode(val any) any {
 	switch v := val.(type) {
 	case string:
-		return redactResponsesStreamErrorText(v)
+		return truncateResponsesStreamErrorText(redactResponsesStreamErrorText(v), responsesStreamErrorMessageLimit)
 	case map[string]any:
 		cleaned := make(map[string]any, len(v))
 		for k, item := range v {
@@ -1588,14 +1588,14 @@ func responsesStreamErrorText(errMsg *interfaces.ErrorMessage, status int) strin
 	}
 	trimmed := strings.TrimSpace(text)
 	if !json.Valid([]byte(trimmed)) {
-		return redactResponsesStreamErrorText(trimmed)
+		return truncateResponsesStreamErrorText(redactResponsesStreamErrorText(trimmed), responsesStreamErrorMessageLimit)
 	}
 
 	var root map[string]any
 	dec := json.NewDecoder(bytes.NewReader([]byte(trimmed)))
 	dec.UseNumber()
 	if errUnmarshal := dec.Decode(&root); errUnmarshal != nil {
-		return redactResponsesStreamErrorText(trimmed)
+		return truncateResponsesStreamErrorText(redactResponsesStreamErrorText(trimmed), responsesStreamErrorMessageLimit)
 	}
 
 	errorNode, hasError := root["error"].(map[string]any)
@@ -1611,8 +1611,14 @@ func responsesStreamErrorText(errMsg *interfaces.ErrorMessage, status int) strin
 	}
 
 	if hasError {
-		root["error"] = errorNode
-		data, errMarshal := json.Marshal(sanitizeResponsesStreamErrorNode(root))
+		cleanedError := sanitizeResponsesStreamErrorNode(errorNode)
+		out := map[string]any{
+			"error": cleanedError,
+		}
+		if seq, ok := root["sequence_number"]; ok {
+			out["sequence_number"] = seq
+		}
+		data, errMarshal := json.Marshal(out)
 		if errMarshal == nil {
 			return string(data)
 		}
@@ -1727,7 +1733,7 @@ func (h *OpenAIResponsesAPIHandler) forwardResponsesStream(c *gin.Context, flush
 			seq = int(origSeq.Int())
 		}
 		if isCodexResponsesClientRequest(c, h.codexExtraUserAgents()...) {
-			chunk := handlers.BuildCodexResponsesStreamFailedChunk(status, errText, seq)
+			chunk := handlers.BuildOpenAIResponsesStreamFailedChunk(status, errText, seq)
 			_, _ = fmt.Fprintf(c.Writer, "\nevent: response.failed\ndata: %s\n\n", string(chunk))
 			return
 		}

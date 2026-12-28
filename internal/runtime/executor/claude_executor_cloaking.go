@@ -1582,8 +1582,7 @@ func checkSystemInstructionsWithTurnOptionsDoc(
 			},
 		)
 		return true
-	} else if keepCallerSystemTopLevel {
-		// API-key placement must not move when an assistant reply arrives.
+	} else if keepCallerSystemTopLevel && claudeMidConversationSystemMessagesAtEndDoc(doc) {
 		for _, block := range forwardedSystemBlocks {
 			systemBlocks = append(systemBlocks, buildForwardedSystemBlock(block.Text, block, isExplicit))
 		}
@@ -1669,7 +1668,7 @@ func relocateClaudeSystemPromptForCountTokensWithPolicyDoc(doc *ojson.Doc, stric
 		)
 		return true
 	}
-	if keepCallerSystemTopLevel {
+	if keepCallerSystemTopLevel && claudeMidConversationSystemMessagesAtEndDoc(doc) {
 		blocks := make([]string, 0, len(forwardedSystemBlocks))
 		for _, block := range forwardedSystemBlocks {
 			blocks = append(blocks, buildForwardedSystemBlock(block.Text, block, isExplicit))
@@ -2223,6 +2222,22 @@ func claudeMidConversationSystemMessagesAtEnd(payload []byte) bool {
 	}
 
 	messages := ojson.GetBytesNoCopy(payload, "messages")
+	if !messages.IsArray() {
+		return false
+	}
+	return claudeMidConversationSystemMessagesAtEndBlocks(messages.Array(), firstUserIdx)
+}
+
+func claudeMidConversationSystemMessagesAtEndDoc(doc *ojson.Doc) bool {
+	if doc == nil {
+		return false
+	}
+	firstUserIdx := firstClaudeUserMessageIndexDoc(doc)
+	if firstUserIdx < 0 {
+		return false
+	}
+
+	messages := doc.Get("messages")
 	if !messages.IsArray() {
 		return false
 	}

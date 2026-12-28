@@ -249,10 +249,8 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 		}
 		helps.AppendAPIResponseChunk(ctx, e.cfg, data)
 		if readErr != nil {
-			streamErr := newCodexStatusErrWithHeadersAndCooling(httpResp.StatusCode, httpResp.Header, data, e.modelLevelCooling())
-			streamErr = codexFailureDiagnostic(streamErr, codexFailureDetails{Cause: readErr})
-			helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
-			return nil, streamErr
+			helps.RecordAPIResponseError(ctx, e.cfg, readErr)
+			return nil, readErr
 		}
 		if errClearReplay := clearCodexReasoningReplayOnInvalidSignature(ctx, replayScope, httpResp.StatusCode, data); errClearReplay != nil {
 			return nil, errClearReplay
@@ -267,16 +265,8 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 	budgetExhausted := false
 	exhaustedReason := ""
 
-	lastEvent := "none"
 	scanner := helps.NewCodexSSEScanner(ctx, httpResp.Body, 52_428_800) // 50MB
 	scanner.SetOnLine(func(rawLine []byte) {
-		if bytes.HasPrefix(rawLine, []byte("event:")) {
-			lastEvent = strings.TrimSpace(string(rawLine[len("event:"):]))
-		} else if bytes.HasPrefix(rawLine, dataTag) {
-			if kind := ojson.GetBytesNoCopy(bytes.TrimSpace(rawLine[len(dataTag):]), "type").String(); kind != "" {
-				lastEvent = strings.Clone(kind)
-			}
-		}
 		helps.AppendAPIResponseChunk(ctx, e.cfg, rawLine)
 	})
 	if buffering {
@@ -370,7 +360,6 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 				translatedLine = append([]byte("data: "), data...)
 				eventType := ojson.GetBytesNoCopy(data, "type").String()
 				if streamErr, terminalBody, ok := codexTerminalFailureErrWithCooling(data, e.modelLevelCooling()); ok {
-					streamErr = codexFailureDiagnostic(streamErr, codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: eventType, Event: data})
 					closeBootstrapBody()
 					if errClearReplay := clearCodexReasoningReplayOnInvalidSignature(ctx, replayScope, streamErr.StatusCode(), terminalBody); errClearReplay != nil {
 						helps.RecordAPIResponseError(ctx, e.cfg, errClearReplay)
@@ -409,7 +398,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 				}
 				if helps.IsCodexTerminalEmptyIncomplete(data, len(outputItemsByIndex)+len(outputItemsFallback), sawOutputDelta) {
 					closeBootstrapBody()
-					streamErr := newCodexEmptyIncompleteStreamError(codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: eventType, Event: data})
+					streamErr := newCodexEmptyIncompleteStreamError()
 					helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 					reporter.PublishFailure(ctx, streamErr)
 					// Not an overload rejection, so it keeps its in-stream delivery: flush what is
@@ -498,21 +487,22 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 				if ctx.Err() != nil {
 					return nil, ctx.Err()
 				}
-				streamErr := newCodexIncompleteStreamError(codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: lastEvent, Cause: errScan})
-				helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
-				reporter.PublishFailure(ctx, streamErr)
-				return nil, streamErr
+				helps.RecordAPIResponseError(ctx, e.cfg, errScan)
+				reporter.PublishFailure(ctx, errScan)
+				return nil, errScan
 			}
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			if len(bufferedChunks) == 0 && len(initialChunks) == 0 {
-				emptyErr := codexFailureDiagnostic(statusErr{code: http.StatusBadGateway, msg: "upstream stream closed before first payload"}, codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: lastEvent, Cause: scanner.Err()})
+				emptyErr := statusErr{code: http.StatusBadGateway, msg: "upstream stream closed before first payload"}
 				helps.RecordAPIResponseError(ctx, e.cfg, emptyErr)
 				reporter.PublishFailure(ctx, emptyErr)
-				return nil, emptyErr
+				closedCh := make(chan cliproxyexecutor.StreamChunk)
+				close(closedCh)
+				return &cliproxyexecutor.StreamResult{Headers: httpResp.Header.Clone(), Chunks: closedCh}, nil
 			}
-			streamErr := newCodexIncompleteStreamError(codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: lastEvent, Cause: scanner.Err()})
+			streamErr := newCodexIncompleteStreamError()
 			helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 			reporter.PublishFailure(ctx, streamErr)
 			return nil, streamErr
@@ -581,7 +571,6 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 				translatedLine = append([]byte("data: "), data...)
 				eventType := ojson.GetBytesNoCopy(data, "type").String()
 				if streamErr, terminalBody, ok := codexTerminalFailureErrWithCooling(data, e.modelLevelCooling()); ok {
-					streamErr = codexFailureDiagnostic(streamErr, codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: eventType, Event: data})
 					if errClearReplay := clearCodexReasoningReplayOnInvalidSignature(ctx, replayScope, streamErr.StatusCode(), terminalBody); errClearReplay != nil {
 						helps.RecordAPIResponseError(ctx, e.cfg, errClearReplay)
 						reporter.PublishFailure(ctx, errClearReplay)
@@ -603,7 +592,7 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 					sawOutputDelta = true
 				}
 				if helps.IsCodexTerminalEmptyIncomplete(data, len(outputItemsByIndex)+len(outputItemsFallback), sawOutputDelta) {
-					streamErr := newCodexEmptyIncompleteStreamError(codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: eventType, Event: data})
+					streamErr := newCodexEmptyIncompleteStreamError()
 					helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 					reporter.PublishFailure(ctx, streamErr)
 					select {
@@ -665,16 +654,12 @@ func (e *CodexExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.Au
 			helps.RecordAPIResponseError(ctx, e.cfg, errScan)
 		}
 		if emittedCount == 0 {
-			emptyErr := codexFailureDiagnostic(statusErr{code: http.StatusBadGateway, msg: "upstream stream closed before first payload"}, codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: lastEvent, Cause: scanner.Err()})
+			emptyErr := statusErr{code: http.StatusBadGateway, msg: "upstream stream closed before first payload"}
 			helps.RecordAPIResponseError(ctx, e.cfg, emptyErr)
 			reporter.PublishFailure(ctx, emptyErr)
-			select {
-			case out <- cliproxyexecutor.StreamChunk{Err: emptyErr}:
-			case <-ctx.Done():
-			}
 			return
 		}
-		streamErr := newCodexIncompleteStreamError(codexFailureDetails{HTTPStatus: httpResp.StatusCode, Headers: httpResp.Header, LastEvent: lastEvent, Cause: scanner.Err()})
+		streamErr := newCodexIncompleteStreamError()
 		helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 		reporter.PublishFailure(ctx, streamErr)
 		select {

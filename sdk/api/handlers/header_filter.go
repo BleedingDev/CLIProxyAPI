@@ -3,8 +3,6 @@ package handlers
 import (
 	"net/http"
 	"strings"
-
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/codemodelease"
 )
 
 // gatewayHeaderPrefixes lists header name prefixes injected by known AI gateway
@@ -39,7 +37,6 @@ var hopByHopHeaders = map[string]struct{}{
 }
 
 var cpaReservedResponseHeaders = map[string]struct{}{
-	codemodelease.PoolResetHeader:      {},
 	"Access-Control-Allow-Credentials": {},
 	"Access-Control-Allow-Headers":     {},
 	"Access-Control-Allow-Methods":     {},

@@ -26,14 +26,6 @@ var (
 	diagnosticStatusPattern       = regexp.MustCompile(`(?i)\bstatus(?:\s+code)?\s*[:=]?\s*([1-5][0-9]{2})\b`)
 )
 
-// RedactDiagnosticForLog retains complete failure details while removing
-// credentials. Unlike the ordinary log excerpt, this is for durable diagnostics.
-func RedactDiagnosticForLog(message string) string {
-	message = urlUserinfoLogPattern.ReplaceAllString(message, `${1}[REDACTED]@`)
-	message = sensitiveLogAssignmentPattern.ReplaceAllString(message, `${1}"[REDACTED]"`)
-	return RedactCredentialSecrets(authorizationLogPattern.ReplaceAllString(message, `${1} [REDACTED]`))
-}
-
 func hasInlinePLTMarker(s string) bool {
 	for i := 0; i+3 < len(s); i++ {
 		if (s[i] == 'p' || s[i] == 'P') &&

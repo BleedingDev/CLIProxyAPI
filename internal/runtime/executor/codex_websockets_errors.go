@@ -139,8 +139,7 @@ func clearCodexReasoningReplayOnWebsocketError(ctx context.Context, scope codexR
 }
 
 func buildCodexWebsocketErrorPayload(payload []byte, status int) []byte {
-	doc := ojson.NewDoc(payload)
-	_ = doc.Delete("headers")
+	doc := ojson.NewDocString(`{"type":"error"}`)
 	_ = doc.Set("status", status)
 	if seq := ojson.GetBytesNoCopy(payload, "sequence_number"); seq.Exists() {
 		_ = doc.Set("sequence_number", seq.Int())

@@ -556,7 +556,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 				sawOutputDelta = true
 			}
 			if helps.IsCodexTerminalEmptyIncomplete(payload, len(outputItemsByIndex)+len(outputItemsFallback), sawOutputDelta) {
-				streamErr := newCodexEmptyIncompleteStreamError(codexFailureDetails{HTTPStatus: http.StatusSwitchingProtocols, LastEvent: eventType, Event: payload})
+				streamErr := newCodexEmptyIncompleteStreamError()
 				helps.RecordAPIWebsocketError(ctx, e.cfg, "upstream_error", streamErr)
 				reporter.PublishFailure(ctx, streamErr)
 				if sess != nil {
@@ -852,7 +852,7 @@ func (e *CodexWebsocketsExecutor) ExecuteStream(ctx context.Context, auth *clipr
 				sawOutputDelta = true
 			}
 			if helps.IsCodexTerminalEmptyIncomplete(payload, len(outputItemsByIndex)+len(outputItemsFallback), sawOutputDelta) {
-				streamErr := newCodexEmptyIncompleteStreamError(codexFailureDetails{HTTPStatus: http.StatusSwitchingProtocols, LastEvent: eventType, Event: payload})
+				streamErr := newCodexEmptyIncompleteStreamError()
 				helps.RecordAPIResponseError(ctx, e.cfg, streamErr)
 				reporter.PublishFailure(ctx, streamErr)
 				if sess != nil {

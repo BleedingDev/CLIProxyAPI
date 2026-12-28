@@ -136,7 +136,7 @@ func TestClaudeUpstreamCompression_RejectionRetry(t *testing.T) {
 			if errNewRequest != nil {
 				t.Fatal(errNewRequest)
 			}
-			resp, errDo := doClaudeUpstreamRequest(client, req, body, claudeCompressionConfig(t), nil)
+			resp, errDo := doClaudeUpstreamRequest(client, req, body, claudeCompressionConfig(t))
 			if errDo != nil {
 				t.Fatal(errDo)
 			}

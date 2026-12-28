@@ -21,7 +21,7 @@ import (
 	sdktranslator "github.com/router-for-me/CLIProxyAPI/v8/sdk/translator"
 )
 
-func TestCodexTerminalQuotaCoolsAccountAcrossModelsWhenModelLevelCoolingDisabled(t *testing.T) {
+func TestCodexTerminalQuotaCoolsAccountAcrossModels(t *testing.T) {
 	for _, transport := range []string{"sse", "websocket-error", "websocket-failed"} {
 		t.Run(transport, func(t *testing.T) {
 			const model, siblingModel = "gpt-5.4", "gpt-5.4-mini"
@@ -71,10 +71,7 @@ func TestCodexTerminalQuotaCoolsAccountAcrossModelsWhenModelLevelCoolingDisabled
 			defer server.Close()
 			manager := cliproxyauth.NewManager(nil, &cliproxyauth.RoundRobinSelector{}, nil)
 			manager.SetRetryConfig(0, 0, 0)
-			cfg, errParse := config.ParseConfigBytes([]byte("codex:\n  model-level-cooling: false\n"))
-			if errParse != nil {
-				t.Fatalf("parse config: %v", errParse)
-			}
+			cfg := &config.Config{}
 			if transport == "sse" {
 				manager.RegisterExecutor(runtimeexecutor.NewCodexExecutor(cfg))
 			} else {
@@ -148,7 +145,7 @@ func TestCodexTerminalQuotaCoolsAccountAcrossModelsWhenModelLevelCoolingDisabled
 	}
 }
 
-func TestCodexDefaultModelLevelCoolingPreservesSiblingModel(t *testing.T) {
+func TestCodexModelLevelCoolingPreservesSiblingModel(t *testing.T) {
 	for _, transport := range []string{"sse", "websocket-error", "websocket-failed"} {
 		t.Run(transport, func(t *testing.T) {
 			const model, siblingModel = "gpt-5.3-codex-spark", "gpt-5.6-sol"
@@ -208,9 +205,7 @@ func TestCodexDefaultModelLevelCoolingPreservesSiblingModel(t *testing.T) {
 			defer server.Close()
 			manager := cliproxyauth.NewManager(nil, &cliproxyauth.RoundRobinSelector{}, nil)
 			manager.SetRetryConfig(0, 0, 0)
-			// Unset model-level-cooling must default to true: the model that
-			// hit the upstream limit cools alone, leaving its sibling usable.
-			cfg, errParse := config.ParseConfigBytes([]byte("{}"))
+			cfg, errParse := config.ParseConfigBytes([]byte("codex:\n  model-level-cooling: true\n"))
 			if errParse != nil {
 				t.Fatalf("parse config: %v", errParse)
 			}

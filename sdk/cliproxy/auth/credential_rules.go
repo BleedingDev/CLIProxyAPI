@@ -244,7 +244,7 @@ func ResultPolicyForConfig(cfg *config.Config) CredentialResultPolicy {
 		DisableCooling:                cfg.DisableCooling,
 		TransientErrorCooldownSeconds: cfg.TransientErrorCooldownSeconds,
 		DevinModelLevelCooling:        cfg.Devin.ModelLevelCooling,
-		CodexModelLevelCooling:        cfg.Codex.ModelLevelCoolingEnabled(),
+		CodexModelLevelCooling:        cfg.Codex.ModelLevelCooling,
 	}
 }
 

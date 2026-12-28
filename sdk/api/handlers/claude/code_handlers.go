@@ -23,7 +23,6 @@ import (
 	"github.com/gin-gonic/gin"
 	claudemodels "github.com/router-for-me/CLIProxyAPI/v8/internal/client/claude/models"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/clienterror"
-	"github.com/router-for-me/CLIProxyAPI/v8/internal/codemodelease"
 	. "github.com/router-for-me/CLIProxyAPI/v8/internal/constant"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/interfaces"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
@@ -655,19 +654,6 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
 		errCause = msg.Error
 	}
 	status, statusOverridden := h.ResolveCooldownStatusCode(rawStatus, errCause)
-	var poolReset string
-	if msg != nil && status == http.StatusTooManyRequests && !c.Writer.Written() && c.Request.URL.Path == "/v1/messages" {
-		poolReset = coreauth.CodeModePoolResetHeaderValue(c.Request.Context(), msg.Error, time.Now())
-	}
-	applyPoolReset := func() {
-		if poolReset != "" {
-			c.Header(codemodelease.PoolResetHeader, poolReset)
-			// Claude's SDK should surface this terminal failure, not retry an
-			// already exhausted approved pool before its subscription resets.
-			c.Header("X-Should-Retry", "false")
-		}
-	}
-
 	if msg != nil && msg.DirectResponse && !statusOverridden {
 		for key, values := range handlers.FilterUpstreamHeaders(msg.Headers) {
 			if len(values) == 0 || handlers.IsCPAReservedResponseHeader(key) {
@@ -678,7 +664,6 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
 				c.Writer.Header().Add(key, value)
 			}
 		}
-		applyPoolReset()
 		body := bytes.Clone(msg.Body)
 		if clienterror.IsClaudeThreadNotFound(status, errors.New(string(body))) {
 			if markedBody, errMarshal := json.Marshal(h.toClaudeError(&interfaces.ErrorMessage{
@@ -733,7 +718,6 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
 		}
 	}
 
-	applyPoolReset()
 	body, err := json.Marshal(h.toClaudeErrorWithResolvedStatus(msg, rawStatus, status, statusOverridden, retryAfter))
 	if err != nil {
 		body = []byte(`{"type":"error","error":{"type":"api_error","message":"Internal Server Error"}}`)

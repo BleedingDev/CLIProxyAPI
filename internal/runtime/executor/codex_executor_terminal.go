@@ -2,7 +2,6 @@ package executor
 
 import (
 	"bytes"
-	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -21,14 +20,11 @@ type codexIncompleteStreamError struct {
 	statusErr
 }
 
-func newCodexIncompleteStreamError(details codexFailureDetails) codexIncompleteStreamError {
-	if details.Cause == nil {
-		details.Cause = io.EOF
-	}
-	return codexIncompleteStreamError{statusErr: codexFailureDiagnostic(statusErr{
+func newCodexIncompleteStreamError() codexIncompleteStreamError {
+	return codexIncompleteStreamError{statusErr: statusErr{
 		code: http.StatusRequestTimeout,
 		msg:  codexIncompleteStreamMessage,
-	}, details)}
+	}}
 }
 
 func (codexIncompleteStreamError) IsRequestScoped() bool {
@@ -39,11 +35,11 @@ type codexEmptyIncompleteStreamError struct {
 	statusErr
 }
 
-func newCodexEmptyIncompleteStreamError(details codexFailureDetails) codexEmptyIncompleteStreamError {
-	return codexEmptyIncompleteStreamError{statusErr: codexFailureDiagnostic(statusErr{
+func newCodexEmptyIncompleteStreamError() codexEmptyIncompleteStreamError {
+	return codexEmptyIncompleteStreamError{statusErr: statusErr{
 		code: http.StatusBadGateway,
 		msg:  helps.CodexEmptyIncompleteStreamMessage,
-	}, details)}
+	}}
 }
 
 func (codexEmptyIncompleteStreamError) IsRequestScoped() bool {
@@ -166,8 +162,7 @@ func codexTerminalStreamErrWithCooling(eventData []byte, modelLevelCooling bool)
 		return statusErr{}, nil, false
 	}
 	headers := parseCodexWebsocketErrorHeaders(eventData)
-	err := newCodexStatusErrWithHeadersAndCooling(http.StatusBadRequest, headers, body, modelLevelCooling)
-	return codexFailureDiagnostic(err, codexFailureDetails{Body: eventData}), body, true
+	return newCodexStatusErrWithHeadersAndCooling(http.StatusBadRequest, headers, body, modelLevelCooling), body, true
 }
 
 func codexTerminalFailureErr(eventData []byte) (statusErr, []byte, bool) {
@@ -183,8 +178,7 @@ func codexTerminalFailureErrWithCooling(eventData []byte, modelLevelCooling bool
 		return statusErr{}, nil, false
 	}
 	headers := parseCodexWebsocketErrorHeaders(eventData)
-	err := newCodexStatusErrWithHeadersAndCooling(codexTerminalFailureStatus(body), headers, body, modelLevelCooling)
-	return codexFailureDiagnostic(err, codexFailureDetails{Body: eventData}), body, true
+	return newCodexStatusErrWithHeadersAndCooling(codexTerminalFailureStatus(body), headers, body, modelLevelCooling), body, true
 }
 
 func codexTerminalFailureStatus(body []byte) int {
@@ -255,12 +249,7 @@ func codexTerminalFailureBody(eventData []byte) ([]byte, bool) {
 	if seq := ojson.GetBytesNoCopy(eventData, "sequence_number"); seq.Exists() {
 		_ = doc.Set("sequence_number", seq.Int())
 	}
-	envelope := ojson.NewDoc(eventData)
-	_ = envelope.SetRawBytes("error", []byte(doc.Get("error").Raw))
-	if status := doc.Get("status"); status.Exists() {
-		_ = envelope.SetRawBytes("status", []byte(status.Raw))
-	}
-	return envelope.Bytes(), true
+	return doc.Bytes(), true
 }
 
 func codexTerminalStreamErrShouldHandle(body []byte) bool {
@@ -397,7 +386,6 @@ func codexQuotaErrorScope(body []byte, modelLevelCooling bool) (isUsageLimit boo
 }
 
 func newCodexStatusErrWithHeadersAndCooling(statusCode int, headers http.Header, body []byte, modelLevelCooling bool) statusErr {
-	upstreamBody := bytes.Clone(body)
 	errCode := statusCode
 	isUsageLimit, isAccountQuota, credentialScoped, transientCapacity := codexQuotaErrorScope(body, modelLevelCooling)
 	if transientCapacity || isUsageLimit || isAccountQuota || isCodexModelCooldownError(body) {
@@ -416,7 +404,7 @@ func newCodexStatusErrWithHeadersAndCooling(statusCode int, headers http.Header,
 			err.retryAfter = retryAfter
 		}
 	}
-	return codexFailureDiagnostic(err, codexFailureDetails{HTTPStatus: statusCode, Headers: headers, Body: upstreamBody})
+	return err
 }
 
 func classifyCodexStatusError(statusCode int, body []byte) []byte {
@@ -434,13 +422,7 @@ func classifyCodexStatusError(statusCode int, body []byte) []byte {
 	if message == "" {
 		message = http.StatusText(statusCode)
 	}
-	doc := ojson.NewDoc(body)
-	if !ojson.GetBytesNoCopy(body, "error").IsObject() {
-		doc = ojson.NewDoc([]byte(`{"error":{}}`))
-		_ = doc.Set("error.upstream_body", string(body))
-	} else {
-		_ = doc.SetRawBytes("error.provider_error", []byte(ojson.GetBytesNoCopy(body, "error").Raw))
-	}
+	doc := ojson.NewDoc([]byte(`{"error":{}}`))
 	_ = doc.Set("error.message", message)
 	_ = doc.Set("error.type", errType)
 	_ = doc.Set("error.code", code)

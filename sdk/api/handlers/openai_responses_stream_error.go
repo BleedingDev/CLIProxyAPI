@@ -91,42 +91,6 @@ func BuildOpenAIResponsesStreamFailedChunk(status int, errText string, sequenceN
 	return []byte(`{"type":"response.failed","sequence_number":0,"response":{"status":"failed","error":{"type":"server_error","code":"internal_server_error","message":"internal error"}}}`)
 }
 
-// BuildCodexResponsesStreamFailedChunk carries the complete failure in the one
-// message field Codex retains for generic failures. Structured provider details
-// also remain available without changing the code or type used for recovery.
-func BuildCodexResponsesStreamFailedChunk(status int, errText string, sequenceNumber int) []byte {
-	doc := ojson.NewDoc(BuildOpenAIResponsesStreamFailedChunk(status, errText, sequenceNumber))
-	providerError := doc.Get("response.error")
-	if providerError.Get("proxy_diagnostics").String() == "v1" {
-		return doc.Bytes()
-	}
-	diagnostic := ojson.NewDocString(`{}`)
-	_ = diagnostic.Set("status", status)
-	_ = diagnostic.SetRaw("error", providerError.Raw)
-	if ojson.Valid(errText) {
-		_ = diagnostic.SetRaw("upstream_body", errText)
-	} else {
-		_ = diagnostic.Set("upstream_body", errText)
-	}
-	message := providerError.Get("message").String()
-	if strings.TrimSpace(message) == "" {
-		message = http.StatusText(status)
-	}
-	_ = doc.SetRaw("response.error.provider_error", providerError.Raw)
-	if providerError.Get("diagnostics.origin").String() == "cliproxy.codex" {
-		if original := providerError.Get("provider_error"); original.IsObject() {
-			for _, field := range []string{"code", "type"} {
-				if value := original.Get(field); value.Exists() {
-					_ = doc.SetRaw("response.error."+field, value.Raw)
-				}
-			}
-		}
-	}
-	_ = doc.Set("response.error.proxy_diagnostics", "v1")
-	_ = doc.Set("response.error.message", message+"\nUpstream failure details: "+string(diagnostic.Bytes()))
-	return doc.Bytes()
-}
-
 func populateOpenAIResponsesStreamErrorChunkDoc(doc *ojson.Doc, errorPath string, status int, errText string, sequenceNumber int) {
 	if status <= 0 {
 		status = http.StatusInternalServerError

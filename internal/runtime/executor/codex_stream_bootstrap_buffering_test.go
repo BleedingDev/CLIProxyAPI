@@ -2076,8 +2076,7 @@ func TestCodexSubscriptionSharingUsageLimitBootstrapFailover(t *testing.T) {
 		defer srv.Close()
 
 		cfg := codexBufferingConfig(true)
-		modelLevelCooling := true
-		cfg.Codex.ModelLevelCooling = &modelLevelCooling
+		cfg.Codex.ModelLevelCooling = true
 		exec := NewCodexExecutor(cfg)
 		req, opts := codexTestRequest()
 		result, err := exec.ExecuteStream(context.Background(), codexTestAuth(srv.URL), req, opts)
@@ -2098,8 +2097,7 @@ func TestCodexSubscriptionSharingUsageLimitBootstrapFailover(t *testing.T) {
 		defer server.Close()
 
 		cfg := codexBufferingConfig(true)
-		modelLevelCooling := true
-		cfg.Codex.ModelLevelCooling = &modelLevelCooling
+		cfg.Codex.ModelLevelCooling = true
 		exec := NewCodexWebsocketsExecutor(cfg)
 		exec.store = &codexWebsocketSessionStore{sessions: make(map[string]*codexWebsocketSession)}
 
@@ -2168,8 +2166,7 @@ func TestCodexSubscriptionSharingUsageLimitBootstrapFailover(t *testing.T) {
 		defer srv.Close()
 
 		cfg := codexBufferingConfigWithTimeout(true, "10s")
-		modelLevelCooling := true
-		cfg.Codex.ModelLevelCooling = &modelLevelCooling
+		cfg.Codex.ModelLevelCooling = true
 		exec := NewCodexWebsocketsExecutor(cfg)
 		exec.store = &codexWebsocketSessionStore{sessions: make(map[string]*codexWebsocketSession)}
 
