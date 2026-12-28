@@ -3692,8 +3692,9 @@ func applyCredentialResult(ctx context.Context, auth *Auth, result Result, model
 		auth.CredentialObservedAt = laterTime(auth.CredentialObservedAt, result.ObservedAt)
 	}
 	effect.credentialScope = result.CredentialScope
-	_, revalidateQuota := DevinQuotaRevalidateAt(auth, now)
-	effect.recheckRefresh = revalidateQuota || effect.scheduleUnauthorizedRefresh || effect.terminalAntigravityGrant || wasDisabled != auth.Disabled
+	_, revalidateDevin := DevinQuotaRevalidateAt(auth, now)
+	// The refresh loop otherwise sleeps until token renewal, days past an early upstream reset.
+	effect.recheckRefresh = revalidateDevin || CodexQuotaRevalidationNeeded(auth, now) || effect.scheduleUnauthorizedRefresh || effect.terminalAntigravityGrant || wasDisabled != auth.Disabled
 	return effect
 }
 

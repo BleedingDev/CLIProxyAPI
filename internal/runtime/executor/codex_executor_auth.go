@@ -202,7 +202,9 @@ func (e *CodexExecutor) refreshLocked(ctx context.Context, auth *cliproxyauth.Au
 
 	now := time.Now()
 	initial := cliproxyauth.CodexGrantRefreshPlan(auth, now, cliproxyauth.CodexGrantRefreshOptions{ManagedByHome: homeEnabled})
-	explicitUnscheduled := !initial.Outer && !initial.SIWC && !initial.RejectedOuter && !initial.RejectedSIWC
+	// A quota recheck only reads usage; it must not rotate tokens that are not due.
+	explicitUnscheduled := !initial.Outer && !initial.SIWC && !initial.RejectedOuter && !initial.RejectedSIWC &&
+		!cliproxyauth.CodexQuotaRevalidationNeeded(auth, now)
 
 	diskRotatedOuter := false
 	pluginOverrodeDiskAPIKey := codexPluginOverrodeDiskAPIKey(auth)
@@ -471,7 +473,7 @@ func (e *CodexExecutor) refreshCodexQuotaProbe(ctx context.Context, auth *clipro
 	}
 	req, errRequest := http.NewRequestWithContext(ctx, http.MethodGet, codexQuotaUsageURL, nil)
 	if errRequest != nil {
-		log.Debugf("codex executor: build quota probe request for %s: %v", auth.ID, errRequest)
+		log.Warnf("codex executor: build quota probe request for %s: %v", auth.ID, errRequest)
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
@@ -486,13 +488,13 @@ func (e *CodexExecutor) refreshCodexQuotaProbe(ctx context.Context, auth *clipro
 	client := helps.NewProxyAwareHTTPClient(ctx, cfg, auth, 15*time.Second)
 	resp, errDo := client.Do(req)
 	if errDo != nil {
-		log.Debugf("codex executor: quota probe request failed for %s: %v", auth.ID, errDo)
+		log.Warnf("codex executor: quota probe request failed for %s: %v", auth.ID, errDo)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, errRead := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if errRead != nil || resp.StatusCode != http.StatusOK {
-		log.Debugf("codex executor: quota probe unsuccessful for %s (status=%d err=%v)", auth.ID, resp.StatusCode, errRead)
+		log.Warnf("codex executor: quota probe unsuccessful for %s (status=%d err=%v)", auth.ID, resp.StatusCode, errRead)
 		return
 	}
 	signals := helps.ParseCodexUsageProbeSignals(body)

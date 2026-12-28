@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	codexQuotaRevalidateInterval = time.Hour
+	codexQuotaRevalidateInterval = 5 * time.Minute
 
 	codexQuotaProbeMarkerKey           = "X-Codex-Quota-Probe"
 	codexQuotaProbeMarkerValue         = "wham-usage"
@@ -80,7 +80,7 @@ func CodexQuotaRevalidationNeeded(a *Auth, now time.Time) bool {
 	return false
 }
 
-// codexQuotaRevalidateAt returns the next hourly quota revalidation instant for
+// codexQuotaRevalidateAt returns the next periodic quota revalidation instant for
 // a Codex credential with active quota cooldowns, bounded by the earliest stored
 // recovery deadline. Healthy credentials are never scheduled by this helper.
 func codexQuotaRevalidateAt(a *Auth, now time.Time) (time.Time, bool) {
